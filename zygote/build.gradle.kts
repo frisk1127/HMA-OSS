@@ -143,12 +143,11 @@ zygisk {
 
     // module properties
     id = "hma_oss_zygisk"
-    name = "HMA-OSS Zygisk"
-    author = "frknkrc44"
-    description = "A Zygisk module to hide your app list, settings, package installers and some more."
+    name = "HMA-OSS UID Zygisk"
+    author = "frknkrc44, Frisk1127"
+    description = "A Zygisk module to hide your app list, settings, package installers, and scoped UID priority queries."
     entrypoint = "org.frknkrc44.hma_oss.zygote.ZygoteEntry"
-    archiveName = "${rootProject.name}-ZYGISK-${android.defaultConfig.versionName}"
-    updateJson = "https://furkank.net/hma_oss_update_checker.json"
+    archiveName = "${rootProject.name}-UID-ZYGISK-${android.defaultConfig.versionName}"
     isAddVariantToArchiveName = true
 }
 

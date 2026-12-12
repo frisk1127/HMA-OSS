@@ -72,6 +72,12 @@
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/settings_module">
+        <SwitchPreferenceCompat
+            android:key="uidFilterSwitch"
+            android:title="UID 过滤"
+            android:summary="⏳ 正在读取状态"
+            android:persistent="false"
+            app:singleLineTitle="false" />
         <Preference
             app:widgetLayout="@layout/preference_sub_menu_indicator"
             android:icon="@drawable/add_moderator_24px"

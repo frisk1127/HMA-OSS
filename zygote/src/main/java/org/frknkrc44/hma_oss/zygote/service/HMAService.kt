@@ -106,6 +106,8 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
     @Volatile
     private var writtenByManager = false
 
+    private val uidPublisher by lazy { UidPolicyPublisher(this, File(dataDir, "uid_scope")) }
+
     private val presetCacheLock = Any()
     private val configLock = Any()
     private val loggerLock = Any()
@@ -170,6 +172,7 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
 
             appUid = findAndVerifyAppSignature(pms)
         }
+        if (managerWorkMode == Constants.MANAGER_WORK_MODE_OK) uidPublisher.schedule()
     }
 
     private fun searchDataDir() = try {
@@ -611,6 +614,8 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
 
         writeFilterCount(true)
 
+        uidPublisher.schedule()
+
         writtenByManager = false
     }
 
@@ -637,6 +642,7 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
             dataHolder.clearUidCache()
 
             config.set(newConfig)
+            if (!newConfig.uidFilterEnabled || newConfig.uidFilterRevision != 3) uidPublisher.disableImmediately()
 
             // remove filter counts for apps if they are not in config
             dataHolder.removeFilterCountsNotIn(newConfig.scope.keys)
@@ -702,7 +708,7 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
                             extras?.getBoolean(Intent.EXTRA_REPLACING) != true &&
                             !cache.scope.containsKey(packageName)) {
                             config.set(cache.copy(scope = LinkedHashMap(cache.scope).apply {
-                                put(packageName, cache.defaultConfig!!)
+                                put(packageName, cache.defaultConfig!!.deepCopy())
                             }))
 
                             true
@@ -757,6 +763,7 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
                 }
             }
         }
+        uidPublisher.schedule()
     }
 
     override fun getPackagesForPreset(presetName: String) =
@@ -832,6 +839,7 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
             ensureFileIsRW(presetCacheFileNew, true)
             presetCacheFileNew.writeText(dataHolder.presetCache.toString())
             logD(TAG) { "Preset cache synced" }
+            uidPublisher.schedule()
         } catch (cause: Throwable) {
             logE(TAG, cause) { "Failed to write into preset cache file" }
         }
@@ -959,7 +967,21 @@ class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
         }
 
         logI(TAG) { "Config loaded" }
+        if (managerWorkMode == Constants.MANAGER_WORK_MODE_OK) uidPublisher.schedule()
     }
 
     override fun getUserProfiles() = binderLocalScope { UserManagerUtils.userIds }
+
+    override fun getUidFilterStatus() = uidPublisher.status
+
+    override fun restartUidFilterTargets(): Int = uidPublisher.restartTargets()
+
+    fun isUidFilterEligiblePackage(packageName: String): Boolean =
+        managerWorkMode == Constants.MANAGER_WORK_MODE_OK &&
+                this::dataDir.isInitialized &&
+                packageName in uidPublisher.eligiblePackageSet
+
+    override fun getUidFilterEligiblePackages(): Array<String> = uidPublisher.getEligiblePackages()
+
+    override fun diagnoseUidFilterForPackage(packageName: String): String = uidPublisher.diagnosePackage(packageName)
 }

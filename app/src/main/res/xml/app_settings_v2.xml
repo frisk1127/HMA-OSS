@@ -19,6 +19,14 @@
         android:icon="@drawable/outline_shop_24"
         android:title="@string/app_spoof" />
 
+    <SwitchPreferenceCompat
+        android:icon="@drawable/baseline_my_location_24"
+        android:key="uidFilterForApp"
+        android:dependency="enableHide"
+        android:title="@string/uid_filter_per_app"
+        android:summary="@string/uid_filter_per_app_single_summary"
+        app:singleLineTitle="false" />
+
     <PreferenceCategory
         android:dependency="enableHide"
         android:title="@string/preferences">

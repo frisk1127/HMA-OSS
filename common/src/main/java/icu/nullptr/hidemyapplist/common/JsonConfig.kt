@@ -14,6 +14,15 @@ data class JsonConfig(
      */
     var detailLog: Boolean = false,
 
+    /** Enabled by default; a user's explicit switch choice remains persistent. */
+    var uidFilterEnabled: Boolean = true,
+
+    /** Current notification engine used for newly created configurations. */
+    var uidFilterRevision: Int = 3,
+
+    /** Remembers an explicit user opt-out for defaultConfig's UID filtering across enableHide toggles. */
+    var defaultConfigUidFilterOptOut: Boolean = false,
+
     /**
      * Enable/disable error-only logging
      *
@@ -117,6 +126,9 @@ data class JsonConfig(
 
     @Serializable
     data class AppConfig(
+        /** Per-app UID filter preference. Existing configurations migrate enabled. */
+        var uidFilterForApp: Boolean = true,
+
         /**
          * Is it a blacklist or whitelist configuration?
          */
@@ -207,6 +219,8 @@ data class JsonConfig(
         var extraOppositeAppList: MutableSet<String> = mutableSetOf(),
     ) {
         override fun toString() = encoder.encodeToString(this)
+
+        fun deepCopy(): AppConfig = parse(toString())
 
         companion object {
             fun parse(json: String) = encoder.decodeFromString<AppConfig>(json)

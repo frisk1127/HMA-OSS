@@ -1,5 +1,6 @@
 package icu.nullptr.hidemyapplist.ui.adapter
 
+import android.annotation.SuppressLint
 import android.view.ViewGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import icu.nullptr.hidemyapplist.common.Constants
@@ -11,6 +12,20 @@ import org.frknkrc44.hma_oss.R
 class AppManageAdapter(
     private val onItemClickListener: (String) -> Unit
 ) : AppSelectAdapter(true) {
+
+    @Volatile
+    private var globalUidFilterEnabled: Boolean = false
+
+    @Volatile
+    private var eligibleUidPackages: Set<String> = emptySet()
+
+    @SuppressLint("NotifyDataSetChanged")
+    fun updateUidFilterState(globalEnabled: Boolean, eligiblePackages: Set<String>) {
+        if (globalUidFilterEnabled == globalEnabled && eligibleUidPackages == eligiblePackages) return
+        globalUidFilterEnabled = globalEnabled
+        eligibleUidPackages = eligiblePackages
+        notifyDataSetChanged()
+    }
 
     inner class ViewHolder(view: AppItemView) : AppSelectAdapter.ViewHolder(view) {
         init {
@@ -35,7 +50,11 @@ class AppManageAdapter(
         override fun bind(packageName: String) {
             (itemView as AppItemView).let {
                 it.load(packageName)
-                it.showEnabled = ConfigManager.isHideEnabled(packageName)
+                it.updateManageStatus(
+                    hideEnabled = ConfigManager.isHideEnabled(packageName),
+                    globalUidFilterEnabled = globalUidFilterEnabled,
+                    uidFilterActive = packageName in eligibleUidPackages,
+                )
             }
         }
     }
