@@ -88,3 +88,7 @@ xposed/
 
 # ide files
 .vscode/
+
+uid-native/build/
+__pycache__/
+*.pyc

@@ -7,6 +7,7 @@ import androidx.core.view.isVisible
 import dev.androidbroadcast.vbpd.CreateMethod
 import dev.androidbroadcast.vbpd.viewBinding
 import icu.nullptr.hidemyapplist.util.PackageHelper
+import org.frknkrc44.hma_oss.R
 import org.frknkrc44.hma_oss.databinding.AppItemViewBinding
 
 class AppItemView @JvmOverloads constructor(
@@ -21,8 +22,27 @@ class AppItemView @JvmOverloads constructor(
     var showEnabled: Boolean
         get() = binding.enabled.isVisible
         set(value) {
+            if (value) binding.enabled.setText(R.string.enabled)
             binding.enabled.visibility = if (value) VISIBLE else GONE
         }
+
+    fun updateManageStatus(
+        hideEnabled: Boolean,
+        globalUidFilterEnabled: Boolean,
+        uidFilterActive: Boolean,
+    ) {
+        if (!hideEnabled) {
+            binding.enabled.visibility = GONE
+            return
+        }
+        val resId = when {
+            !globalUidFilterEnabled -> R.string.enabled
+            uidFilterActive -> R.string.app_uid_filter_enabled_active
+            else -> R.string.app_uid_filter_enabled_inactive
+        }
+        binding.enabled.setText(resId)
+        binding.enabled.visibility = VISIBLE
+    }
 
     var isChecked: Boolean
         get() = binding.checkbox.isChecked

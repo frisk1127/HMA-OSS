@@ -44,6 +44,11 @@ import icu.nullptr.hidemyapplist.util.PackageHelper.findEnabledAppComponent
 import icu.nullptr.hidemyapplist.util.SuUtils
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import org.frknkrc44.hma_oss.BuildConfig
 import org.frknkrc44.hma_oss.R
 import org.frknkrc44.hma_oss.databinding.FragmentSettingsBinding
@@ -268,6 +273,56 @@ class SettingsFragment : Fragment(R.layout.fragment_settings), PreferenceFragmen
     }
 
     class SettingsPreferenceFragment : EdgeToEdgePreferenceFragment() {
+        private var uidChanging = false
+        private var uidStatusJob: Job? = null
+
+        private fun configureUidFilter() {
+            val toggle = findPreference<SwitchPreferenceCompat>("uidFilterSwitch") ?: return
+            toggle.isChecked = ConfigManager.uidFilterEnabled
+            toggle.isEnabled = false
+            toggle.setOnPreferenceChangeListener { _, value ->
+                if (uidChanging) return@setOnPreferenceChangeListener false
+                val enabled = value as Boolean
+                uidChanging = true
+                toggle.isEnabled = false
+                toggle.isChecked = enabled
+                toggle.summary = if (enabled) "⏳ 正在开启 UID 过滤" else "⏳ 正在关闭 UID 过滤"
+                lifecycleScope.launch {
+                    val success = try {
+                        withContext(Dispatchers.IO) {
+                            check(ServiceClient.serviceVersionName == BuildConfig.VERSION_NAME)
+                            ConfigManager.uidFilterEnabled = enabled
+                            check(JsonConfig.parse(ServiceClient.config).let {
+                                (it.uidFilterEnabled && it.uidFilterRevision == 3) == enabled
+                            })
+                            var complete = false
+                            for (attempt in 0 until 300) {
+                                val status = ServiceClient.uidFilterStatus
+                                if ((enabled && status.startsWith("READY ")) || (!enabled && status == "OFF")) {
+                                    complete = true
+                                    break
+                                }
+                                if (status.startsWith("ERROR")) return@withContext false
+                                delay(100)
+                            }
+                            if (complete) ServiceClient.restartUidFilterTargets()
+                            complete
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
+                    }
+                    uidChanging = false
+                    toggle.isChecked = ConfigManager.uidFilterEnabled
+                    toggle.isEnabled = ServiceClient.serviceVersionName == BuildConfig.VERSION_NAME
+                    toggle.summary = if (success) UidFilterStatus.summary(runCatching { ServiceClient.uidFilterStatus }.getOrDefault("UNAVAILABLE"))
+                        else "⚠️ 操作未完成，请重试"
+                }
+                false
+            }
+        }
+
         private fun configureDataIsolation() {
             findPreference<Preference>("dataIsolation")?.let {
                 it.isEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
@@ -302,6 +357,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings), PreferenceFragmen
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             preferenceManager.preferenceDataStore = SettingsPreferenceDataStore()
             setPreferencesFromResource(R.xml.settings, rootKey)
+
+            configureUidFilter()
 
             findPreference<ListPreference>("language")?.let {
                 val userLocale = getLocale()
@@ -517,6 +574,29 @@ class SettingsFragment : Fragment(R.layout.fragment_settings), PreferenceFragmen
         override fun onResume() {
             super.onResume()
             configureDataIsolation()
+            uidStatusJob?.cancel()
+            uidStatusJob = viewLifecycleOwner.lifecycleScope.launch {
+                while (isActive) {
+                    val toggle = findPreference<SwitchPreferenceCompat>("uidFilterSwitch")
+                    val status = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (ServiceClient.serviceVersionName == BuildConfig.VERSION_NAME) ServiceClient.uidFilterStatus else null
+                        }.getOrNull()
+                    }
+                    if (!uidChanging && toggle != null) {
+                        toggle.isEnabled = status != null
+                        if (status != null) toggle.isChecked = ConfigManager.uidFilterEnabled
+                        toggle.summary = status?.let(UidFilterStatus::summary) ?: "⚠️ 后端未连接或版本不匹配"
+                    }
+                    delay(1000)
+                }
+            }
+        }
+
+        override fun onPause() {
+            uidStatusJob?.cancel()
+            uidStatusJob = null
+            super.onPause()
         }
     }
 }

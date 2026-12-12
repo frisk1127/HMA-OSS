@@ -139,4 +139,16 @@ object ServiceClient : IHMAService, IBinder.DeathRecipient {
     }
 
     override fun getUserProfiles() = service?.userProfiles
+
+    override fun getUidFilterStatus() = service?.uidFilterStatus ?: "UNAVAILABLE"
+
+    override fun restartUidFilterTargets() = service?.restartUidFilterTargets() ?: 0
+
+    override fun getUidFilterEligiblePackages(): Array<String> = runCatching {
+        service?.uidFilterEligiblePackages
+    }.getOrNull() ?: emptyArray()
+
+    override fun diagnoseUidFilterForPackage(packageName: String): String = runCatching {
+        service?.diagnoseUidFilterForPackage(packageName)
+    }.getOrNull() ?: "SERVICE_UNAVAILABLE"
 }

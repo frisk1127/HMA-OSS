@@ -4,12 +4,14 @@ import android.annotation.SuppressLint
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.clearFragmentResultListener
 import androidx.fragment.app.setFragmentResult
 import androidx.fragment.app.setFragmentResultListener
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.navArgs
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -41,6 +43,10 @@ import icu.nullptr.hidemyapplist.ui.util.showToast
 import icu.nullptr.hidemyapplist.ui.util.withAnimations
 import icu.nullptr.hidemyapplist.ui.viewmodel.AppSettingsViewModel
 import icu.nullptr.hidemyapplist.util.PackageHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.frknkrc44.hma_oss.R
 import org.frknkrc44.hma_oss.databinding.FragmentSettingsBinding
 import org.frknkrc44.hma_oss.databinding.LayoutListEmptyBinding
@@ -69,27 +75,43 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
             if (args.inputConfig != null) JsonConfig.AppConfig.parse(args.inputConfig)
             else null
         } else {
-            ConfigManager.getAppConfig(args.packageName)
+            ConfigManager.getAppConfig(args.packageName)?.deepCopy()
+        }
+
+        val fallbackConfig = if (args.mode == AppConstants.APP_CONFIG_MODE_DEFAULT_CONFIG) {
+            JsonConfig.AppConfig(uidFilterForApp = !ConfigManager.defaultConfigUidFilterOptOut)
+        } else {
+            JsonConfig.AppConfig()
         }
 
         val pack = AppSettingsViewModel.Pack(
             app = args.packageName,
             enabled = cfg != null,
-            mode =  args.mode,
-            config = cfg ?: JsonConfig.AppConfig(),
+            mode = args.mode,
+            config = cfg ?: fallbackConfig,
             bulkApps = args.bulkConfigApps,
             customSubtitle = args.customSubtitle,
         )
         AppSettingsViewModel.Factory(pack)
     }
 
-    private fun saveConfig() {
+    private var lastSavedInit = false
+    private var lastSavedSignature: String? = null
+
+    private fun currentSignature(): String? =
+        if (viewModel.pack.enabled) viewModel.pack.config.toString() else null
+
+    private fun saveConfig(force: Boolean = false) {
+        val signature = currentSignature()
         when (viewModel.pack.mode) {
             AppConstants.APP_CONFIG_MODE_SINGLE -> {
+                if (!force && lastSavedInit && signature == lastSavedSignature) return
                 ConfigManager.setAppConfig(
                     viewModel.pack.app,
-                    if (viewModel.pack.enabled) viewModel.pack.config else null,
+                    if (viewModel.pack.enabled) viewModel.pack.config.deepCopy() else null,
                 )
+                lastSavedInit = true
+                lastSavedSignature = signature
             }
             AppConstants.APP_CONFIG_MODE_BULK_CONFIG -> {
                 setFragmentResult("bulk_app_settings", Bundle().apply {
@@ -100,7 +122,10 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
                 })
             }
             AppConstants.APP_CONFIG_MODE_DEFAULT_CONFIG -> {
-                ConfigManager.defaultConfig = if (viewModel.pack.enabled) viewModel.pack.config else null
+                if (!force && lastSavedInit && signature == lastSavedSignature) return
+                ConfigManager.defaultConfig = if (viewModel.pack.enabled) viewModel.pack.config.deepCopy() else null
+                lastSavedInit = true
+                lastSavedSignature = signature
             }
             else -> throw UnsupportedOperationException("Invalid mode: ${viewModel.pack.mode}")
         }
@@ -135,6 +160,10 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        if (!lastSavedInit) {
+            lastSavedInit = true
+            lastSavedSignature = currentSignature()
+        }
         registerOnBackCallback { onBack() }
 
         setupToolbar(
@@ -154,11 +183,15 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
         binding.root.applyPageWindowInsets(bottomContent = null)
     }
 
-    class AppPreferenceDataStore(private val pack: AppSettingsViewModel.Pack) : PreferenceDataStore() {
+    class AppPreferenceDataStore(
+        private val pack: AppSettingsViewModel.Pack,
+        private val uidFilterCheckedProvider: () -> Boolean,
+    ) : PreferenceDataStore() {
 
         override fun getBoolean(key: String, defValue: Boolean): Boolean {
             return when (key) {
                 "enableHide" -> pack.enabled
+                "uidFilterForApp" -> uidFilterCheckedProvider()
                 "excludeSystemApps" -> pack.config.excludeSystemApps
                 "hideInstallationSource" -> pack.config.hideInstallationSource
                 "hideSystemInstallationSource" -> pack.config.hideSystemInstallationSource
@@ -172,6 +205,7 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
         override fun putBoolean(key: String, value: Boolean) {
             when (key) {
                 "enableHide" -> pack.enabled = value
+                "uidFilterForApp" -> pack.config.uidFilterForApp = value
                 "excludeSystemApps" -> pack.config.excludeSystemApps = value
                 "hideInstallationSource" -> pack.config.hideInstallationSource = value
                 "hideSystemInstallationSource" -> pack.config.hideSystemInstallationSource = value
@@ -209,6 +243,56 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
     }
 
     class AppPreferenceFragment : BaseAppSettingsPreferenceFragment() {
+        private var singleUidEffectiveActive = false
+        private var uidFilterBusy = false
+        private var uidStateJob: Job? = null
+
+        private fun uidFilterDisplayChecked(): Boolean = when (pack.mode) {
+            AppConstants.APP_CONFIG_MODE_SINGLE -> pack.enabled && singleUidEffectiveActive
+            else -> pack.config.uidFilterForApp
+        }
+
+        private fun showUidPopup(message: CharSequence) {
+            val hostView = activity?.window?.decorView ?: view ?: return
+            Snackbar.make(hostView, message, 3000).apply {
+                this.view.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)?.maxLines = 3
+            }.show()
+        }
+
+        private fun formatUidFailureReason(reason: String): String = when {
+            reason == "SYSTEM_APP" -> getString(R.string.uid_filter_fail_system_app)
+            reason == "SHARED_UID_SYSTEM" -> getString(R.string.uid_filter_fail_shared_system)
+            reason == "EXCLUDED_APP" -> getString(R.string.uid_filter_fail_excluded)
+            reason == "NO_HIDDEN_TARGETS" -> getString(R.string.uid_filter_fail_no_targets)
+            reason.startsWith("OVER_UID_LIMIT:") -> {
+                val count = reason.removePrefix("OVER_UID_LIMIT:").toIntOrNull() ?: 129
+                getString(R.string.uid_filter_fail_over_limit, count)
+            }
+            reason == "GLOBAL_DISABLED" -> getString(R.string.uid_filter_fail_global_disabled)
+            reason == "SHARED_UID_OPT_OUT" -> getString(R.string.uid_filter_fail_shared_opt_out)
+            reason == "INVALID_UID" -> getString(R.string.uid_filter_fail_invalid_uid)
+            reason == "WAITING_BOOT" -> getString(R.string.uid_filter_fail_waiting_boot)
+            else -> getString(R.string.uid_filter_fail_unavailable)
+        }
+
+        private fun refreshSingleUidState(uidPref: SwitchPreferenceCompat?) {
+            if (pack.mode != AppConstants.APP_CONFIG_MODE_SINGLE) return
+            uidStateJob?.cancel()
+            uidStateJob = viewLifecycleOwner.lifecycleScope.launch {
+                val active = withContext(Dispatchers.IO) {
+                    if (!pack.enabled || !ConfigManager.uidFilterEnabled) {
+                        false
+                    } else {
+                        ServiceClient.diagnoseUidFilterForPackage(pack.app) == "ACTIVE"
+                    }
+                }
+                if (!uidFilterBusy) {
+                    singleUidEffectiveActive = active
+                    uidPref?.isChecked = pack.enabled && active
+                }
+            }
+        }
+
         private fun startMainActivity(userId: Int, forceStop: Boolean) {
             val packageName = pack.app
 
@@ -224,8 +308,116 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
 
         @SuppressLint("DiscouragedApi")
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-            preferenceManager.preferenceDataStore = AppPreferenceDataStore(pack)
+            singleUidEffectiveActive = if (pack.mode == AppConstants.APP_CONFIG_MODE_SINGLE &&
+                pack.enabled &&
+                pack.config.uidFilterForApp &&
+                ConfigManager.uidFilterEnabled) {
+                pack.app in ServiceClient.getUidFilterEligiblePackages()
+            } else {
+                false
+            }
+            preferenceManager.preferenceDataStore = AppPreferenceDataStore(pack) { uidFilterDisplayChecked() }
             setPreferencesFromResource(R.xml.app_settings_v2, rootKey)
+
+            val enableHidePref = findPreference<SwitchPreferenceCompat>("enableHide")
+            val uidFilterPref = findPreference<SwitchPreferenceCompat>("uidFilterForApp")
+            uidFilterPref?.setSummary(
+                if (pack.mode == AppConstants.APP_CONFIG_MODE_SINGLE) {
+                    R.string.uid_filter_per_app_single_summary
+                } else {
+                    R.string.uid_filter_per_app_bulk_summary
+                }
+            )
+
+            enableHidePref?.setOnPreferenceChangeListener { _, newValue ->
+                val enabled = newValue as Boolean
+                if (enabled == pack.enabled) return@setOnPreferenceChangeListener false
+                val wasEnabled = pack.enabled
+                pack.enabled = enabled
+                if (enabled && !wasEnabled) {
+                    pack.config.uidFilterForApp = when (pack.mode) {
+                        AppConstants.APP_CONFIG_MODE_DEFAULT_CONFIG -> !ConfigManager.defaultConfigUidFilterOptOut
+                        else -> true
+                    }
+                }
+                enableHidePref.isChecked = enabled
+                if (!enabled) {
+                    singleUidEffectiveActive = false
+                    uidFilterPref?.isChecked = false
+                } else if (pack.mode != AppConstants.APP_CONFIG_MODE_SINGLE) {
+                    uidFilterPref?.isChecked = pack.config.uidFilterForApp
+                }
+                parent.saveConfig(force = true)
+                if (enabled && pack.mode == AppConstants.APP_CONFIG_MODE_SINGLE) {
+                    refreshSingleUidState(uidFilterPref)
+                }
+                false
+            }
+
+            uidFilterPref?.setOnPreferenceChangeListener { _, newValue ->
+                if (!pack.enabled || uidFilterBusy) return@setOnPreferenceChangeListener false
+                val target = newValue as Boolean
+                when (pack.mode) {
+                    AppConstants.APP_CONFIG_MODE_DEFAULT_CONFIG -> {
+                        pack.config.uidFilterForApp = target
+                        ConfigManager.defaultConfigUidFilterOptOut = !target
+                        uidFilterPref.isChecked = target
+                        parent.saveConfig(force = true)
+                        if (target && !ConfigManager.uidFilterEnabled) {
+                            showUidPopup(getString(R.string.uid_filter_default_global_off_hint))
+                        }
+                    }
+                    AppConstants.APP_CONFIG_MODE_BULK_CONFIG -> {
+                        pack.config.uidFilterForApp = target
+                        uidFilterPref.isChecked = target
+                        parent.saveConfig(force = true)
+                    }
+                    AppConstants.APP_CONFIG_MODE_SINGLE -> {
+                        uidFilterBusy = true
+                        if (!target) {
+                            pack.config.uidFilterForApp = false
+                            singleUidEffectiveActive = false
+                            uidFilterPref.isChecked = false
+                            parent.saveConfig(force = true)
+                            uidStateJob?.cancel()
+                            uidStateJob = viewLifecycleOwner.lifecycleScope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        ServiceClient.diagnoseUidFilterForPackage(pack.app)
+                                    }
+                                } finally {
+                                    uidFilterBusy = false
+                                }
+                            }
+                        } else {
+                            pack.config.uidFilterForApp = true
+                            uidFilterPref.isChecked = true
+                            parent.saveConfig(force = true)
+                            uidStateJob?.cancel()
+                            uidStateJob = viewLifecycleOwner.lifecycleScope.launch {
+                                try {
+                                    val reason = withContext(Dispatchers.IO) {
+                                        ServiceClient.diagnoseUidFilterForPackage(pack.app)
+                                    }
+                                    val active = reason == "ACTIVE"
+                                    singleUidEffectiveActive = active
+                                    if (active) {
+                                        uidFilterPref.isChecked = true
+                                    } else {
+                                        pack.config.uidFilterForApp = false
+                                        uidFilterPref.isChecked = false
+                                        parent.saveConfig(force = true)
+                                        showUidPopup(formatUidFailureReason(reason))
+                                    }
+                                } finally {
+                                    uidFilterBusy = false
+                                }
+                            }
+                        }
+                    }
+                }
+                false
+            }
             findPreference<Preference>("appInfo")?.let {
                 if (pack.mode != AppConstants.APP_CONFIG_MODE_SINGLE) {
                     it.icon = R.drawable.outline_storage_24.asDrawable(requireContext())
@@ -332,6 +524,22 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
 
                 true
             }
+        }
+
+        override fun onResume() {
+            super.onResume()
+            if (!uidFilterBusy) {
+                parent.saveConfig()
+                if (pack.mode == AppConstants.APP_CONFIG_MODE_SINGLE) {
+                    refreshSingleUidState(findPreference("uidFilterForApp"))
+                }
+            }
+        }
+
+        override fun onDestroyView() {
+            uidStateJob?.cancel()
+            uidStateJob = null
+            super.onDestroyView()
         }
     }
 
