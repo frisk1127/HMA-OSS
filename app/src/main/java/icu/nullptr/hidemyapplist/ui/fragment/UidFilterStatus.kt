@@ -1,16 +1,23 @@
 package icu.nullptr.hidemyapplist.ui.fragment
 
+import android.content.Context
+import org.frknkrc44.hma_oss.R
+
 internal object UidFilterStatus {
-    fun summary(status: String): String = when {
+    fun summary(context: Context, status: String): String = when {
         status.startsWith("READY ") -> {
             val count = status.removePrefix("READY ").trim().toIntOrNull()
-            if (count != null && count >= 0) "✅ 已为 ${count} 个应用配置 UID 过滤" else "⚠️ 状态读取失败"
+            if (count != null && count >= 0) {
+                context.getString(R.string.uid_filter_status_ready, count)
+            } else {
+                context.getString(R.string.uid_filter_status_unavailable)
+            }
         }
-        status == "OFF" -> "⚪ UID 过滤已关闭"
-        status == "WAITING_BOOT" -> "⏳ 等待系统启动完成"
-        status == "PENDING" -> "⏳ 正在准备 UID 过滤"
-        status.startsWith("RETRYING") -> "🔄 正在重新尝试"
-        status.startsWith("ERROR") -> "⚠️ UID 过滤启动失败"
-        else -> "⚠️ 后端暂不可用"
+        status == "OFF" -> context.getString(R.string.uid_filter_status_off)
+        status == "WAITING_BOOT" -> context.getString(R.string.uid_filter_status_waiting_boot)
+        status == "PENDING" -> context.getString(R.string.uid_filter_status_pending)
+        status.startsWith("RETRYING") -> context.getString(R.string.uid_filter_status_retrying)
+        status.startsWith("ERROR") -> context.getString(R.string.uid_filter_status_error)
+        else -> context.getString(R.string.uid_filter_status_unavailable)
     }
 }

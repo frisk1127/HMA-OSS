@@ -22,14 +22,8 @@ class AppManageFragment : AppSelectFragment() {
     @Volatile
     private var eligibleUidPackages: Set<String> = emptySet()
 
-    private fun groupRank(packageName: String): Int {
-        if (!ConfigManager.isHideEnabled(packageName)) return 2
-        if (!globalUidFilterEnabled) return 0
-        return if (packageName in eligibleUidPackages) 1 else 0
-    }
-
     override val firstComparator: Comparator<String> = Comparator { a, b ->
-        groupRank(a).compareTo(groupRank(b))
+        ConfigManager.isHideEnabled(b).compareTo(ConfigManager.isHideEnabled(a))
     }
 
     override val adapter = AppManageAdapter {

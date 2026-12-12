@@ -6,7 +6,12 @@ import com.google.android.material.snackbar.Snackbar
 import org.frknkrc44.hma_oss.R
 
 fun Fragment.showToast(@StringRes resId: Int, duration: Int = Snackbar.LENGTH_SHORT) {
-    Snackbar.make(requireActivity().window.decorView, resId, duration).apply {
+    showToast(getString(resId), duration)
+}
+
+fun Fragment.showToast(message: CharSequence, duration: Int = Snackbar.LENGTH_SHORT) {
+    val hostView = activity?.window?.decorView ?: view ?: return
+    Snackbar.make(hostView, message, duration).apply {
         if (duration == Snackbar.LENGTH_INDEFINITE) {
             setCloseIconVisible(true)
             setCloseIconResource(R.drawable.check_24px)
