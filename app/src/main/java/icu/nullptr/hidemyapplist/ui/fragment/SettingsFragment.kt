@@ -286,7 +286,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings), PreferenceFragmen
                 uidChanging = true
                 toggle.isEnabled = false
                 toggle.isChecked = enabled
-                toggle.summary = if (enabled) "⏳ 正在开启 UID 过滤" else "⏳ 正在关闭 UID 过滤"
+                toggle.summary = getString(
+                    if (enabled) R.string.uid_filter_status_enabling else R.string.uid_filter_status_disabling
+                )
                 lifecycleScope.launch {
                     val success = try {
                         withContext(Dispatchers.IO) {
@@ -314,10 +316,17 @@ class SettingsFragment : Fragment(R.layout.fragment_settings), PreferenceFragmen
                         false
                     }
                     uidChanging = false
+                    val ctx = context ?: return@launch
                     toggle.isChecked = ConfigManager.uidFilterEnabled
                     toggle.isEnabled = ServiceClient.serviceVersionName == BuildConfig.VERSION_NAME
-                    toggle.summary = if (success) UidFilterStatus.summary(runCatching { ServiceClient.uidFilterStatus }.getOrDefault("UNAVAILABLE"))
-                        else "⚠️ 操作未完成，请重试"
+                    toggle.summary = if (success) {
+                        UidFilterStatus.summary(
+                            ctx,
+                            runCatching { ServiceClient.uidFilterStatus }.getOrDefault("UNAVAILABLE")
+                        )
+                    } else {
+                        ctx.getString(R.string.uid_filter_status_op_failed)
+                    }
                 }
                 false
             }
@@ -584,9 +593,11 @@ class SettingsFragment : Fragment(R.layout.fragment_settings), PreferenceFragmen
                         }.getOrNull()
                     }
                     if (!uidChanging && toggle != null) {
+                        val ctx = context ?: break
                         toggle.isEnabled = status != null
                         if (status != null) toggle.isChecked = ConfigManager.uidFilterEnabled
-                        toggle.summary = status?.let(UidFilterStatus::summary) ?: "⚠️ 后端未连接或版本不匹配"
+                        toggle.summary = status?.let { UidFilterStatus.summary(ctx, it) }
+                            ?: ctx.getString(R.string.uid_filter_status_mismatch)
                     }
                     delay(1000)
                 }

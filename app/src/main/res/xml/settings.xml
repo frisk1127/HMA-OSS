@@ -73,9 +73,10 @@
 
     <PreferenceCategory android:title="@string/settings_module">
         <SwitchPreferenceCompat
+            android:icon="@drawable/baseline_my_location_24"
             android:key="uidFilterSwitch"
-            android:title="UID 过滤"
-            android:summary="⏳ 正在读取状态"
+            android:title="@string/uid_filter_per_app"
+            android:summary="@string/uid_filter_status_loading"
             android:persistent="false"
             app:singleLineTitle="false" />
         <Preference

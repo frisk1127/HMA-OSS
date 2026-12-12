@@ -1,22 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="uid_filter_per_app">UID filtering</string>
-    <string name="uid_filter_per_app_single_summary">Takes effect after closing and reopening the target app</string>
-    <string name="uid_filter_per_app_bulk_summary">Enabled with app hiding by default (takes effect after target restart)</string>
-    <string name="app_uid_filter_enabled_active">✅✅Hiding enabled, UID filtering enabled</string>
-    <string name="app_uid_filter_enabled_inactive">✅❌Hiding enabled, UID filtering disabled</string>
-    <string name="uid_filter_fail_system_app">Cannot enable UID filtering: system apps are not supported</string>
-    <string name="uid_filter_fail_shared_system">Cannot enable UID filtering: shared UID includes a system or excluded app</string>
-    <string name="uid_filter_fail_excluded">Cannot enable UID filtering: excluded module or root manager</string>
-    <string name="uid_filter_fail_no_targets">Cannot enable UID filtering: no valid hidden targets</string>
-    <string name="uid_filter_fail_over_limit">Cannot enable UID filtering: hidden targets (%d) exceed 512-UID limit</string>
-    <string name="uid_filter_fail_global_disabled">Cannot enable UID filtering: enable global UID filtering in Settings first</string>
-    <string name="uid_filter_fail_shared_opt_out">Cannot enable UID filtering: another enabled app on the same UID opted out</string>
-    <string name="uid_filter_fail_invalid_uid">Cannot enable UID filtering: app UID is outside user app range</string>
-    <string name="uid_filter_fail_waiting_boot">Cannot enable UID filtering: system boot is still completing</string>
-    <string name="uid_filter_fail_unavailable">Cannot enable UID filtering: backend unavailable or publish failed</string>
-    <string name="uid_filter_default_global_off_hint">Saved default preference; enable global UID filtering in Settings to take effect</string>
-    <string name="app_name" translatable="false">HMA-OSS UID</string>
+    <string name="uid_filter_per_app_single_summary">Takes effect after restarting the target app</string>
+    <string name="uid_filter_per_app_bulk_summary">Enabled with app hiding by default</string>
+    <string name="app_uid_filter_enabled_active">Enabled · UID</string>
+    <string name="app_uid_filter_enabled_inactive">Enabled</string>
+    <string name="uid_filter_status_loading">Checking status…</string>
+    <string name="uid_filter_status_enabling">Enabling…</string>
+    <string name="uid_filter_status_disabling">Disabling…</string>
+    <string name="uid_filter_status_ready">Active (%d apps)</string>
+    <string name="uid_filter_status_off">Disabled</string>
+    <string name="uid_filter_status_waiting_boot">Waiting for boot completion</string>
+    <string name="uid_filter_status_pending">Updating rules…</string>
+    <string name="uid_filter_status_retrying">Retrying…</string>
+    <string name="uid_filter_status_error">Failed to publish rules</string>
+    <string name="uid_filter_status_unavailable">Service unavailable</string>
+    <string name="uid_filter_status_mismatch">Service unavailable or version mismatch</string>
+    <string name="uid_filter_status_op_failed">Operation failed, please retry</string>
+    <string name="uid_filter_fail_system_app">Not supported for system apps</string>
+    <string name="uid_filter_fail_shared_system">Not supported for UIDs shared with system or excluded apps</string>
+    <string name="uid_filter_fail_excluded">Not supported for manager or root apps</string>
+    <string name="uid_filter_fail_no_targets">No hidden target apps configured</string>
+    <string name="uid_filter_fail_over_limit">Hidden targets (%d) exceed the 512-UID limit</string>
+    <string name="uid_filter_fail_global_disabled">Enable global UID filtering in Settings first</string>
+    <string name="uid_filter_fail_shared_opt_out">Disabled by another app sharing the same UID</string>
+    <string name="uid_filter_fail_invalid_uid">App UID is outside the user app range</string>
+    <string name="uid_filter_fail_waiting_boot">System boot is still completing</string>
+    <string name="uid_filter_fail_unavailable">Service unavailable or rule publication failed</string>
+    <string name="uid_filter_default_global_off_hint">Saved; enable global UID filtering in Settings to activate</string>
+    <string name="app_name" translatable="false">HMA-OSS</string>
 
     <string name="title_home">Home</string>
     <string name="title_logs">Logs</string>

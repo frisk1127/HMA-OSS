@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.os.Bundle
 import android.util.Log
 import android.view.View
-import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.clearFragmentResultListener
@@ -253,10 +252,7 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
         }
 
         private fun showUidPopup(message: CharSequence) {
-            val hostView = activity?.window?.decorView ?: view ?: return
-            Snackbar.make(hostView, message, 3000).apply {
-                this.view.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)?.maxLines = 3
-            }.show()
+            showToast(message, Snackbar.LENGTH_SHORT)
         }
 
         private fun formatUidFailureReason(reason: String): String = when {
@@ -265,7 +261,7 @@ class AppSettingsV2Fragment : Fragment(R.layout.fragment_settings) {
             reason == "EXCLUDED_APP" -> getString(R.string.uid_filter_fail_excluded)
             reason == "NO_HIDDEN_TARGETS" -> getString(R.string.uid_filter_fail_no_targets)
             reason.startsWith("OVER_UID_LIMIT:") -> {
-                val count = reason.removePrefix("OVER_UID_LIMIT:").toIntOrNull() ?: 129
+                val count = reason.removePrefix("OVER_UID_LIMIT:").toIntOrNull() ?: 513
                 getString(R.string.uid_filter_fail_over_limit, count)
             }
             reason == "GLOBAL_DISABLED" -> getString(R.string.uid_filter_fail_global_disabled)
