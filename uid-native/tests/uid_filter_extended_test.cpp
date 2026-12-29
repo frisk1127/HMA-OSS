@@ -260,6 +260,73 @@ void test_compatible_listener_programs() {
     require(!hma_uid::notification::compatible_listener_program(make_listener(kArch, __NR_getpid, PRIO_USER)), "reject unrelated syscall");
 }
 
+void test_static_priority_rule_all_four_syscalls() {
+    auto verify_rule = [](const std::vector<uint32_t>& input_uids, const std::vector<uint32_t>& probe_uids) {
+        auto prog = hma_uid::make_priority_rule(input_uids, AUDIT_ARCH_AARCH64, 141, 140, 31, 30);
+        auto run = [&](uint32_t arch, uint32_t nr, uint64_t a0, uint64_t a1) {
+            seccomp_data d{};
+            d.arch = arch;
+            d.nr = static_cast<int>(nr);
+            d.args[0] = a0;
+            d.args[1] = a1;
+            return eval_bpf(prog, d);
+        };
+        auto is_hidden = [&](uint32_t uid) {
+            return std::find(input_uids.begin(), input_uids.end(), uid) != input_uids.end();
+        };
+
+        for (uint32_t uid : probe_uids) {
+            const uint32_t expect = is_hidden(uid) ? (SECCOMP_RET_ERRNO | ESRCH) : SECCOMP_RET_ALLOW;
+            require(run(AUDIT_ARCH_AARCH64, 141, PRIO_USER, uid) == expect, "static getpriority PRIO_USER");
+            require(run(AUDIT_ARCH_AARCH64, 140, PRIO_USER, uid) == expect, "static setpriority PRIO_USER");
+            require(run(AUDIT_ARCH_AARCH64, 31, hma_uid::notification::kIoprioWhoUser, uid) == expect, "static ioprio_get WHO_USER");
+            require(run(AUDIT_ARCH_AARCH64, 30, hma_uid::notification::kIoprioWhoUser, uid) == expect, "static ioprio_set WHO_USER");
+
+            // Non-user scopes and wrong arch must always ALLOW
+            require(run(AUDIT_ARCH_AARCH64, 141, PRIO_PROCESS, uid) == SECCOMP_RET_ALLOW, "static getpriority PRIO_PROCESS");
+            require(run(AUDIT_ARCH_AARCH64, 140, PRIO_PGRP, uid) == SECCOMP_RET_ALLOW, "static setpriority PRIO_PGRP");
+            require(run(AUDIT_ARCH_AARCH64, 31, 1, uid) == SECCOMP_RET_ALLOW, "static ioprio_get WHO_PROCESS");
+            require(run(AUDIT_ARCH_AARCH64, 30, 2, uid) == SECCOMP_RET_ALLOW, "static ioprio_set WHO_PGRP");
+            require(run(AUDIT_ARCH_X86_64, 141, PRIO_USER, uid) == SECCOMP_RET_ALLOW, "static wrong arch");
+            require(run(AUDIT_ARCH_AARCH64, 172, PRIO_USER, uid) == SECCOMP_RET_ALLOW, "static unrelated nr");
+        }
+        return prog;
+    };
+
+    // Linear mode (small list with duplicate & unsorted entries)
+    verify_rule({10494, 10011, 10494}, {0, 1000, 10010, 10011, 10012, 10493, 10494, 10495, 19999});
+
+    // Bitmap mode (realistic dense 61-UID list across 11 buckets)
+    std::vector<uint32_t> dense;
+    for (uint32_t u = 10290; u <= 10520; u += 4) dense.push_back(u);
+    std::vector<uint32_t> probes = {0, 1000, 10289, 10290, 10291, 10294, 10494, 10518, 10520, 10521, 19999};
+    auto bitmap_prog = verify_rule(dense, probes);
+
+    // Verify merge_with_budget preserves exact cBPF length and converted cost
+    auto original = make_synthetic_android_policy();
+    sock_fprog orig_prog{static_cast<unsigned short>(original.size()), original.data()};
+    std::vector<sock_filter> merged;
+    require(uid_filter::detail::merge_with_budget(orig_prog, bitmap_prog, merged), "static bitmap merge_with_budget succeeded");
+    require(merged.size() == original.size(), "static merged cBPF length preserved");
+    require(uid_filter::detail::converted_size(merged) == uid_filter::detail::converted_size(original),
+            "static merged converted cost preserved");
+
+    for (uint32_t uid : probes) {
+        const bool hid = std::find(dense.begin(), dense.end(), uid) != dense.end();
+        const uint32_t expect = hid ? (SECCOMP_RET_ERRNO | ESRCH) : SECCOMP_RET_ALLOW;
+        for (auto [nr, which] : std::vector<std::pair<int, uint64_t>>{
+                {141, PRIO_USER}, {140, PRIO_USER},
+                {31, hma_uid::notification::kIoprioWhoUser}, {30, hma_uid::notification::kIoprioWhoUser}}) {
+            seccomp_data d{};
+            d.arch = AUDIT_ARCH_AARCH64;
+            d.nr = nr;
+            d.args[0] = which;
+            d.args[1] = uid;
+            require(eval_bpf(merged, d) == expect, "static merged behavior exact match");
+        }
+    }
+}
+
 void test_helper_predicates() {
     require(hma_uid::notification::kMaxHiddenUids == 512, "max hidden UIDs is 512");
     seccomp_data d{};
@@ -283,7 +350,8 @@ int main() {
     test_notification_rule_all_four_syscalls();
     test_merge_with_budget_arm64();
     test_compatible_listener_programs();
+    test_static_priority_rule_all_four_syscalls();
     test_helper_predicates();
-    puts("PASS uid_filter_extended_test: 4-syscall cBPF, budget compaction, nested listener compat, 512-UID limit");
+    puts("PASS uid_filter_extended_test: static in-kernel cBPF + 4-syscall fallback, budget compaction, nested listener compat, 512-UID limit");
     return 0;
 }

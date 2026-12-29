@@ -101,28 +101,59 @@ int HmaUidFilter::intercept(int option, unsigned long second, unsigned long thir
         try {
             const auto& original = *reinterpret_cast<const sock_fprog*>(third);
             std::vector<sock_filter> merged;
-            if (original.len <= BPF_MAXINSNS &&
-                uid_filter::detail::merge_with_budget(original, hma_uid::notification::rule(self->hidden_), merged) &&
-                self->prepareCompanion()) {
-                const int listener=hma_uid::notification::install(merged);
-                if (listener >= 0) {
-                    auto delivered=hma_uid::notification::send_listener(self->companion_, listener);
-                    if (delivered == hma_uid::notification::Delivery::failed) {
-                        // Retry custody with a fresh prepared session. Never
-                        // append a static fallback to an installed notifier.
-                        close(self->companion_); self->companion_=-1;
-                        if (self->prepareCompanion())
-                            delivered=hma_uid::notification::send_listener(self->companion_, listener);
+            if (original.len <= BPF_MAXINSNS) {
+#if defined(__aarch64__)
+                constexpr uint32_t kNativeArch = AUDIT_ARCH_AARCH64;
+#elif defined(__x86_64__)
+                constexpr uint32_t kNativeArch = AUDIT_ARCH_X86_64;
+#else
+#error Unsupported architecture
+#endif
+                // Prefer pure in-kernel cBPF filtering (zero voluntary context
+                // switches, zero NEW_LISTENER occupation, exact budget match).
+                const auto static_rule = hma_uid::make_priority_rule(
+                    self->hidden_, kNativeArch,
+                    __NR_getpriority, __NR_setpriority, __NR_ioprio_get, __NR_ioprio_set);
+                if (uid_filter::detail::merge_with_budget(original, static_rule, merged)) {
+                    sock_fprog program{static_cast<unsigned short>(merged.size()), merged.data()};
+                    errno = saved_errno;
+                    const int rc = self->original_(option, second,
+                        reinterpret_cast<unsigned long>(&program), fourth, fifth);
+                    if (rc == 0) {
+                        self->installed_ = true;
+                        __android_log_print(ANDROID_LOG_INFO, "HMA-UID",
+                            "uid=%d mode=bpf merged=%zu rule=%zu hidden=%zu",
+                            self->uid_, merged.size(), static_rule.size(), self->hidden_.size());
+                        errno = saved_errno;
+                        return 0;
                     }
-                    close(listener);
-                    if(self->companion_>=0){close(self->companion_);self->companion_=-1;}
-                    self->installed_ = true;
-                    __android_log_print(delivered==hma_uid::notification::Delivery::acknowledged ? ANDROID_LOG_INFO : ANDROID_LOG_WARN,
-                        "HMA-UID", "uid=%d mode=notify merged=%zu hidden=%zu handoff=%d", self->uid_, merged.size(), self->hidden_.size(), int(delivered));
-                    errno=saved_errno;
-                    return 0;
+                    __android_log_print(ANDROID_LOG_WARN, "HMA-UID",
+                        "uid=%d mode=bpf install failed errno=%d, falling back", self->uid_, errno);
                 }
-                __android_log_print(ANDROID_LOG_WARN,"HMA-UID","uid=%d unchanged: notification install errno=%d",self->uid_,errno);
+
+                // Fallback to user notification only when sparse UID lists exceed static budget.
+                merged.clear();
+                if (uid_filter::detail::merge_with_budget(original, hma_uid::notification::rule(self->hidden_), merged) &&
+                    self->prepareCompanion()) {
+                    const int listener = hma_uid::notification::install(merged);
+                    if (listener >= 0) {
+                        auto delivered = hma_uid::notification::send_listener(self->companion_, listener);
+                        if (delivered == hma_uid::notification::Delivery::failed) {
+                            close(self->companion_); self->companion_ = -1;
+                            if (self->prepareCompanion())
+                                delivered = hma_uid::notification::send_listener(self->companion_, listener);
+                        }
+                        close(listener);
+                        if (self->companion_ >= 0) { close(self->companion_); self->companion_ = -1; }
+                        self->installed_ = true;
+                        __android_log_print(delivered == hma_uid::notification::Delivery::acknowledged ? ANDROID_LOG_INFO : ANDROID_LOG_WARN,
+                            "HMA-UID", "uid=%d mode=notify merged=%zu hidden=%zu handoff=%d",
+                            self->uid_, merged.size(), self->hidden_.size(), int(delivered));
+                        errno = saved_errno;
+                        return 0;
+                    }
+                    __android_log_print(ANDROID_LOG_WARN, "HMA-UID", "uid=%d unchanged: notification install errno=%d", self->uid_, errno);
+                }
             }
             __android_log_print(ANDROID_LOG_WARN, "HMA-UID", "uid=%d unchanged: policy/budget/install unsupported", self->uid_);
         } catch (...) { }
